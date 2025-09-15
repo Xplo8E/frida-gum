@@ -567,26 +567,39 @@ gum_tcc_cmodule_link_at (GumCModule * cm,
 {
   GumTccCModule * self = GUM_TCC_CMODULE (cm);
 
+  g_print ("[FRIDA-TCC] gum_tcc_cmodule_link_at called with base=%p, size=%zu\n", base, self->size);
+  g_print ("[FRIDA-TCC] gum_memory_can_remap_writable()=%s\n", gum_memory_can_remap_writable () ? "true" : "false");
+
   if (gum_memory_can_remap_writable ())
   {
     GumTccApplyContext ctx;
 
+    g_print ("[FRIDA-TCC] Using dual-mapping approach\n");
     ctx.module = self;
     ctx.executable_base = base;
     ctx.success = FALSE;
 
+    g_print ("[FRIDA-TCC] Calling gum_memory_patch_code with base=%p, size=%zu\n", base, self->size);
     gum_memory_patch_code (base, self->size, gum_tcc_cmodule_relocate_views,
         &ctx);
 
+    g_print ("[FRIDA-TCC] gum_memory_patch_code completed, success=%s\n", ctx.success ? "true" : "false");
     return ctx.success;
   }
   else
   {
+    g_print ("[FRIDA-TCC] Using simple single-mapping approach\n");
+    g_print ("[FRIDA-TCC] Calling tcc_relocate with base=%p\n", base);
     if (tcc_relocate (self->state, base) == -1)
+    {
+      g_print ("[FRIDA-TCC] tcc_relocate failed\n");
       return FALSE;
+    }
 
+    g_print ("[FRIDA-TCC] tcc_relocate succeeded, marking code\n");
     gum_memory_mark_code (base, self->size);
 
+    g_print ("[FRIDA-TCC] Code marked as executable\n");
     return TRUE;
   }
 }
@@ -599,8 +612,15 @@ gum_tcc_cmodule_relocate_views (gpointer writable_base,
   size_t diff_to_exec =
       (guint8 *) ctx->executable_base - (guint8 *) writable_base;
 
+  g_print ("[FRIDA-TCC] gum_tcc_cmodule_relocate_views called\n");
+  g_print ("[FRIDA-TCC] writable_base=%p, executable_base=%p\n", writable_base, ctx->executable_base);
+  g_print ("[FRIDA-TCC] diff_to_exec=%zu (0x%zx)\n", diff_to_exec, diff_to_exec);
+  g_print ("[FRIDA-TCC] Calling tcc_relocate with writable_base=%p\n", writable_base);
+
   ctx->success =
-      tcc_relocate_ex (ctx->module->state, writable_base, diff_to_exec) != -1;
+      tcc_relocate (ctx->module->state, writable_base) != -1;
+
+  g_print ("[FRIDA-TCC] tcc_relocate result: %s\n", ctx->success ? "success" : "failed");
 }
 
 static void
